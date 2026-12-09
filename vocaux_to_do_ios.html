@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!-- Meta tags PWA & iOS Safari pour ajout sur l'écran d'accueil -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Vocaux" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>Vocaux — Tâches Audio iOS</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Police Inter & style natif iOS -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 20px);
+      --safe-bottom: env(safe-area-inset-bottom, 20px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #FFFFFF;
+      color: #09090B;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+      overscroll-behavior: none;
+    }
+
+    /* Conteneur principal des deux pages (To Do & Faits) */
+    .pages-track {
+      display: flex;
+      width: 200%;
+      height: 100%;
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    .pages-track.dragging {
+      transition: none;
+    }
+
+    .page-view {
+      width: 50%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background-color: #FFFFFF;
+      position: relative;
+    }
+
+    /* Zone scrollable des cartes vocales */
+    .cards-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 18px 140px 18px;
+    }
+
+    .cards-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Carte vocale blanche contour gris (inspirée de WhatsApp & du croquis) */
+    .voice-card-wrapper {
+      position: relative;
+      margin-bottom: 12px;
+      border-radius: 18px;
+      overflow: hidden;
+      touch-action: pan-y;
+    }
+
+    .swipe-backdrop {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      pointer-events: none;
+    }
+
+    /* Backdrop vert/neutre quand on swipe à gauche sur To Do -> Faits */
+    .swipe-backdrop.to-done {
+      justify-content: flex-end;
+      background-color: #F0FDF4;
+      border: 1px solid #BBF7D0;
+      color: #15803D;
+    }
+
+    /* Backdrop rouge en maintenant quand on swipe à droite sur Faits -> To Do (selon croquis) */
+    .swipe-backdrop.to-todo {
+      justify-content: flex-start;
+      background-color: #FEF2F2;
+      border: 1px solid #FECACA;
+      color: #DC2626;
+    }
+
+    .voice-card {
+      position: relative;
+      z-index: 2;
+      background-color: #FFFFFF;
+      border: 1.25px solid #D4D4D8;
+      border-radius: 18px;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+      will-change: transform;
+      cursor: grab;
+    }
+
+    .voice-card:active {
+      cursor: grabbing;
+    }
+
+    .voice-card.swiping {
+      transition: none;
+    }
+
+    /* État rouge maintenu lors du swipe à droite dans "Faits" */
+    .voice-card.holding-red {
+      background-color: #FEF2F2;
+      border-color: #EF4444;
+    }
+
+    /* État prêt à valider lors du swipe à gauche dans "To Do" */
+    .voice-card.holding-done {
+      background-color: #F7FEE7;
+      border-color: #22C55E;
+    }
+
+    /* Animation pulsante pour l'enregistrement en cours */
+    @keyframes pulseRecord {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+      50% {
+        transform: scale(1.25);
+        opacity: 0.65;
+      }
+    }
+
+    .record-dot {
+      animation: pulseRecord 1.2s infinite ease-in-out;
+    }
+
+    /* Bouton '+' flottant blanc avec contour gris et insigne noir */
+    .fab-plus {
+      width: 68px;
+      height: 68px;
+      border-radius: 9999px;
+      background-color: #FFFFFF;
+      border: 1.5px solid #D4D4D8;
+      color: #09090B;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+
+    .fab-plus:active {
+      transform: scale(0.92);
+      background-color: #FAFAFA;
+    }
+
+    /* Effet d'apparition fluide d'une nouvelle tâche */
+    @keyframes slideInTask {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .task-enter {
+      animation: slideInTask 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Conteneur global plein écran adapté iPhone / iPad -->
+  <div id="app" class="relative w-full h-full bg-white overflow-hidden flex flex-col">
+
+    <!-- En-tête iOS minimaliste blanc avec indicateur de page & accès rapide -->
+    <header class="w-full bg-white/95 backdrop-blur-md border-b border-zinc-200/80 z-20 shrink-0" style="padding-top: max(14px, var(--safe-top));">
+      <div class="max-w-lg mx-auto px-5 pb-3">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h1 id="headerTitle" class="text-[22px] font-bold tracking-tight text-zinc-950 leading-none">
+              To Do
+            </h1>
+            <p id="headerSubtitle" class="text-[12px] text-zinc-400 mt-1 font-medium">
+              Appuyez sur + pour enregistrer un vocal
+            </p>
+          </div>
+
+          <!-- Pastille compteur + bouton discret d'aide/demo -->
+          <div class="flex items-center gap-2">
+            <span id="countBadge" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-zinc-100 text-zinc-800 border border-zinc-200">
+              0
+            </span>
+            <button id="helpBtn" type="button" aria-label="Gestes et aide" class="w-8 h-8 rounded-full border border-zinc-200 bg-white flex items-center justify-center text-zinc-700 active:scale-95 transition">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Sélecteur segmenté fluide façon iOS (To Do <-> Faits) synchronisé avec le swipe de page -->
+        <div class="relative bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/80 grid grid-cols-2">
+          <div id="tabPill" class="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] bg-white rounded-lg border border-zinc-200/90 shadow-xs transition-transform duration-300 ease-out"></div>
+          <button id="tabTodo" type="button" class="relative z-10 py-1.5 text-[13px] font-semibold text-zinc-950 transition-colors">
+            To Do
+          </button>
+          <button id="tabDone" type="button" class="relative z-10 py-1.5 text-[13px] font-medium text-zinc-500 transition-colors">
+            Faits
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Piste horizontale des deux pages (Page 0 : To Do | Page 1 : Faits) -->
+    <main id="pagesViewport" class="relative flex-1 w-full overflow-hidden">
+      <div id="pagesTrack" class="pages-track">
+
+        <!-- PAGE 1 : TO DO (Tâches à faire sous forme de vocaux) -->
+        <section class="page-view" aria-label="Tâches à faire">
+          <div id="todoList" class="cards-scroll max-w-lg w-full mx-auto">
+            <!-- Les bulles vocales To Do sont injectées ici -->
+          </div>
+        </section>
+
+        <!-- PAGE 2 : FAITS (Vocaux qui sont faits) -->
+        <section class="page-view" aria-label="Tâches faites">
+          <div id="doneList" class="cards-scroll max-w-lg w-full mx-auto">
+            <!-- Les bulles vocales Faits sont injectées ici -->
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Barre inférieure flottante : Bouton '+' blanc contour gris OU Enregistreur direct -->
+    <div id="bottomDock" class="fixed bottom-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center justify-end" style="padding-bottom: max(22px, var(--safe-bottom));">
+      <!-- Dégradé doux blanc pour lisibilité au-dessus de la liste -->
+      <div class="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-white via-white/95 to-transparent pointer-events-none"></div>
+
+      <!-- Mode Repos : Bouton circulaire '+' blanc avec contour gris et insigne noir -->
+      <div id="idleControl" class="relative z-10 pointer-events-auto flex flex-col items-center">
+        <button id="startRecordBtn" type="button" aria-label="Enregistrer un nouveau vocal" class="fab-plus">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#09090B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Mode Enregistrement Direct (activé dès le clic sur '+') -->
+      <div id="recordingControl" class="hidden relative z-10 pointer-events-auto w-full max-w-lg px-5">
+        <div class="w-full bg-white border border-zinc-300 rounded-2xl px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+          <!-- Bouton Annuler -->
+          <button id="cancelRecordBtn" type="button" aria-label="Annuler l'enregistrement" class="w-10 h-10 rounded-full border border-zinc-200 bg-zinc-50 flex items-center justify-center text-zinc-600 active:scale-95 transition shrink-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+
+          <!-- Indicateur visuel + Onde audio en direct + Chrono -->
+          <div class="flex-1 flex items-center gap-2.5 overflow-hidden">
+            <span class="w-2.5 h-2.5 rounded-full bg-red-500 record-dot shrink-0"></span>
+            <canvas id="liveWaveCanvas" class="flex-1 h-7 block"></canvas>
+            <span id="recordTimer" class="text-[14px] font-semibold tabular-nums text-zinc-950 shrink-0">
+              0:00
+            </span>
+          </div>
+
+          <!-- Bouton Valider / Terminer le vocal -->
+          <button id="stopRecordBtn" type="button" aria-label="Valider le vocal" class="h-10 px-4 rounded-full bg-zinc-950 text-white text-[13px] font-semibold flex items-center gap-1.5 active:scale-95 transition shrink-0">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span>OK</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Notification toast discrète (remplace alert()) -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+      <div id="toastText" class="px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-medium shadow-md whitespace-nowrap">
+        Message
+      </div>
+    </div>
+
+    <!-- Modale d'aide / Mémo des gestes (basée sur le croquis) -->
+    <div id="helpModal" class="hidden fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+      <div class="w-full max-w-md bg-white border border-zinc-200 rounded-3xl p-6 shadow-xl">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold text-zinc-950">Gestes & Fonctionnement</h2>
+          <button id="closeHelpBtn" type="button" class="w-8 h-8 rounded-full border border-zinc-200 flex items-center justify-center text-zinc-600">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div class="space-y-3.5 text-[13.5px] text-zinc-700">
+          <div class="flex items-start gap-3 p-3 rounded-2xl bg-zinc-50 border border-zinc-200/80">
+            <span class="w-7 h-7 rounded-full bg-white border border-zinc-300 flex items-center justify-center font-bold text-zinc-950 shrink-0">+</span>
+            <div>
+              <p class="font-semibold text-zinc-950">Enregistrement direct</p>
+              <p class="text-zinc-500 text-xs mt-0.5">Touchez <strong>+</strong> pour démarrer immédiatement un vocal de durée illimitée.</p>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-3 p-3 rounded-2xl bg-zinc-50 border border-zinc-200/80">
+            <span class="w-7 h-7 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-bold shrink-0">←</span>
+            <div>
+              <p class="font-semibold text-zinc-950">Valider une tâche (To Do)</p>
+              <p class="text-zinc-500 text-xs mt-0.5">Glissez un vocal vers la <strong>gauche</strong> pour l'envoyer dans « Faits ».</p>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-3 p-3 rounded-2xl bg-zinc-50 border border-zinc-200/80">
+            <span class="w-7 h-7 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-red-600 font-bold shrink-0">→</span>
+            <div>
+              <p class="font-semibold text-zinc-950">Remettre en To Do (Faits)</p>
+              <p class="text-zinc-500 text-xs mt-0.5">Dans « Faits », glissez un vocal vers la <strong>droite</strong> (rouge) pour le remettre à faire.</p>
+            </div>
+          </div>
+
+          <div class="flex items-start gap-3 p-3 rounded-2xl bg-zinc-50 border border-zinc-200/80">
+            <span class="w-7 h-7 rounded-full bg-white border border-zinc-300 flex items-center justify-center text-zinc-900 font-bold shrink-0">⇄</span>
+            <div>
+              <p class="font-semibold text-zinc-950">Changer de page</p>
+              <p class="text-zinc-500 text-xs mt-0.5">Glissez l'écran vers la droite/gauche ou utilisez les onglets en haut.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 flex items-center justify-between gap-3">
+          <button id="resetSamplesBtn" type="button" class="text-xs font-medium text-zinc-500 underline underline-offset-2">
+            Réinitialiser exemples
+          </button>
+          <button id="doneHelpBtn" type="button" class="px-5 py-2.5 rounded-full bg-zinc-950 text-white text-xs font-semibold">
+            Compris
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Application Web iOS — Tâches Vocales ("To Do" & "Faits")
+     * Architecture autonome en un fichier :
+     * - Enregistrement audio compatible iOS Safari (audio/mp4, audio/webm, fallback synthétisé)
+     * - Persistance locale via IndexedDB (stockage fiable des Blobs audio sur iPhone)
+     * - Rendu d'ondes audio dynamiques + chrono décroissant à la lecture
+     * - Gestes tactiles fluides : swipe carte gauche (valider), swipe carte droite (rouge -> restaurer), swipe page
+     */
+
+    (function () {
+      'use strict';
+
+      // --- ÉTAT GLOBAL DE L'APPLICATION ---
+      const state = {
+        currentPage: 0, // 0 = To Do, 1 = Faits
+        tasks: [],      // { id, status: 'todo'|'done', duration: number, createdAt: number, peaks: number[], audioBlob: Blob|null, isSample: boolean }
+        playingId: null,
+        remainingTime: 0,
+        isRecording: false,
+        recordStartTime: 0,
+        recordTimerInterval: null,
+        livePeaks: []
+      };
+
+      // --- RÉFÉRENCES AUDIO & ENREGISTREMENT ---
+      let mediaRecorder = null;
+      let mediaStream = null;
+      let recordedChunks = [];
+      let audioContext = null;
+      let analyserNode = null;
+      let liveWaveAnimId = null;
+      let currentAudioEl = null;
+      let playbackAnimId = null;
+      let isSimulatedRecording = false;
+      let simWaveInterval = null;
+
+      // --- ÉLÉMENTS DOM ---
+      const pagesTrack = document.getElementById('pagesTrack');
+      const pagesViewport = document.getElementById('pagesViewport');
+      const tabTodo = document.getElementById('tabTodo');
+      const tabDone = document.getElementById('tabDone');
+      const tabPill = document.getElementById('tabPill');
+      const headerTitle = document.getElementById('headerTitle');
+      const headerSubtitle = document.getElementById('headerSubtitle');
+      const countBadge = document.getElementById('countBadge');
+      const todoListEl = document.getElementById('todoList');
+      const doneListEl = document.getElementById('doneList');
+
+      const idleControl = document.getElementById('idleControl');
+      const recordingControl = document.getElementById('recordingControl');
+      const startRecordBtn = document.getElementById('startRecordBtn');
+      const stopRecordBtn = document.getElementById('stopRecordBtn');
+      const cancelRecordBtn = document.getElementById('cancelRecordBtn');
+      const recordTimerEl = document.getElementById('recordTimer');
+      const liveWaveCanvas = document.getElementById('liveWaveCanvas');
+
+      const helpBtn = document.getElementById('helpBtn');
+      const helpModal = document.getElementById('helpModal');
+      const closeHelpBtn = document.getElementById('closeHelpBtn');
+      const doneHelpBtn = document.getElementById('doneHelpBtn');
+      const resetSamplesBtn = document.getElementById('resetSamplesBtn');
+      const toastEl = document.getElementById('toast');
+      const toastTextEl = document.getElementById('toastText');
+
+      // --- UTILITAIRES ---
+      function formatSeconds(sec) {
+        const s = Math.max(0, Math.ceil(sec));
+        const mins = Math.floor(s / 60);
+        const rem = s % 60;
+        return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+      }
+
+      function formatRelativeDate(timestamp) {
+        const d = new Date(timestamp);
+        const hours = d.getHours().toString().padStart(2, '0');
+        const mins = d.getMinutes().toString().padStart(2, '0');
+        return `${hours}:${mins}`;
+      }
+
+      let toastTimeout = null;
+      function showToast(msg) {
+        toastTextEl.textContent = msg;
+        toastEl.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toastEl.style.opacity = '0';
+        }, 2100);
+      }
+
+      function triggerHaptic(type = 'light') {
+        if (navigator.vibrate) {
+          if (type === 'light') navigator.vibrate(12);
+          else if (type === 'medium') navigator.vibrate(25);
+          else if (type === 'success') navigator.vibrate([15, 30, 20]);
+        }
+      }
+
+      // --- BASE DE DONNÉES INDEXEDDB (Stockage des vocaux hors-ligne sur iOS) ---
+      const DB_NAME = 'VocauxTodoDB_v1';
+      const STORE_NAME = 'voice_tasks';
+
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function saveTaskToDB(task) {
+        try {
+          const db = await openDB();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(task);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (err) {
+          console.warn('IndexedDB save fallback:', err);
+        }
+      }
+
+      async function deleteTaskFromDB(id) {
+        try {
+          const db = await openDB();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).delete(id);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (err) {
+          console.warn('IndexedDB delete fallback:', err);
+        }
+      }
+
+      async function loadAllTasksFromDB() {
+        try {
+          const db = await openDB();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readonly');
+            const req = tx.objectStore(STORE_NAME).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+        } catch (err) {
+          console.warn('IndexedDB load fallback:', err);
+          return [];
+        }
+      }
+
+      // --- GÉNÉRATION D'UN WAV DE DÉMONSTRATION (Pour tester immédiatement sans micro) ---
+      function createSampleWavBlob(durationSec, baseFreq) {
+        const sampleRate = 22050;
+        const numSamples = Math.floor(sampleRate * durationSec);
+        const buffer = new ArrayBuffer(44 + numSamples * 2);
+        const view = new DataView(buffer);
+
+        const writeString = (offset, str) => {
+          for (let i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+          }
+        };
+
+        writeString(0, 'RIFF');
+        view.setUint32(4, 36 + numSamples * 2, true);
+        writeString(8, 'WAVE');
+        writeString(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeString(36, 'data');
+        view.setUint32(40, numSamples * 2, true);
+
+        // Synthèse douce cadencée comme une voix qui parle
+        for (let i = 0; i < numSamples; i++) {
+          const t = i / sampleRate;
+          const syllableEnvelope = Math.max(0, Math.sin(t * 7.5) * Math.cos(t * 2.3));
+          const tone = Math.sin(2 * Math.PI * (baseFreq + Math.sin(t * 5) * 35) * t);
+          const sample = Math.max(-1, Math.min(1, tone * syllableEnvelope * 0.22));
+          view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+        }
+
+        return new Blob([buffer], { type: 'audio/wav' });
+      }
+
+      function generateWaveformPeaks(count = 34, seed = 1) {
+        const peaks = [];
+        for (let i = 0; i < count; i++) {
+          const v = Math.abs(Math.sin((i + seed) * 0.65) * 0.55 + Math.cos((i * 1.4) + seed) * 0.35);
+          peaks.push(Math.max(0.16, Math.min(0.95, v)));
+        }
+        return peaks;
+      }
+
+      async function seedInitialSamples(force = false) {
+        const initialized = localStorage.getItem('vocaux_seeded_v1');
+        if (initialized && !force) return;
+
+        if (force) {
+          for (const t of state.tasks) {
+            await deleteTaskFromDB(t.id);
+          }
+          state.tasks = [];
+        }
+
+        const now = Date.now();
+        const sample1 = {
+          id: 'sample-' + (now + 1),
+          status: 'todo',
+          duration: 6,
+          createdAt: now - 1000 * 60 * 14,
+          peaks: generateWaveformPeaks(34, 2),
+          audioBlob: createSampleWavBlob(6, 260),
+          isSample: true
+        };
+
+        const sample2 = {
+          id: 'sample-' + (now + 2),
+          status: 'todo',
+          duration: 9,
+          createdAt: now - 1000 * 60 * 42,
+          peaks: generateWaveformPeaks(34, 7),
+          audioBlob: createSampleWavBlob(9, 310),
+          isSample: true
+        };
+
+        const sample3 = {
+          id: 'sample-' + (now + 3),
+          status: 'done',
+          duration: 4,
+          createdAt: now - 1000 * 60 * 120,
+          peaks: generateWaveformPeaks(34, 5),
+          audioBlob: createSampleWavBlob(4, 220),
+          isSample: true
+        };
+
+        state.tasks = [sample1, sample2, sample3];
+        for (const item of state.tasks) {
+          await saveTaskToDB(item);
+        }
+        localStorage.setItem('vocaux_seeded_v1', 'true');
+      }
+
+      // --- NAVIGATION ENTRE LES PAGES (0 = To Do, 1 = Faits) ---
+      function setPage(pageIndex, animate = true) {
+        state.currentPage = Math.max(0, Math.min(1, pageIndex));
+
+        if (!animate) {
+          pagesTrack.classList.add('dragging');
+        } else {
+          pagesTrack.classList.remove('dragging');
+        }
+
+        pagesTrack.style.transform = `translate3d(-${state.currentPage * 50}%, 0, 0)`;
+
+        // Mise à jour de l'en-tête et de l'onglet actif
+        if (state.currentPage === 0) {
+          tabPill.style.transform = 'translateX(0%)';
+          tabTodo.classList.replace('text-zinc-500', 'text-zinc-950');
+          tabTodo.classList.replace('font-medium', 'font-semibold');
+          tabDone.classList.replace('text-zinc-950', 'text-zinc-500');
+          tabDone.classList.replace('font-semibold', 'font-medium');
+
+          headerTitle.textContent = 'To Do';
+          headerSubtitle.textContent = 'Glissez un vocal à gauche quand il est fait';
+          idleControl.classList.remove('hidden');
+        } else {
+          tabPill.style.transform = 'translateX(100%)';
+          tabDone.classList.replace('text-zinc-500', 'text-zinc-950');
+          tabDone.classList.replace('font-medium', 'font-semibold');
+          tabTodo.classList.replace('text-zinc-950', 'text-zinc-500');
+          tabTodo.classList.replace('font-semibold', 'font-medium');
+
+          headerTitle.textContent = 'Faits';
+          headerSubtitle.textContent = 'Glissez à droite (rouge) pour remettre en To Do';
+          if (!state.isRecording) {
+            idleControl.classList.add('hidden');
+          }
+        }
+
+        updateCountBadge();
+      }
+
+      function updateCountBadge() {
+        const count = state.tasks.filter(t => (state.currentPage === 0 ? t.status === 'todo' : t.status === 'done')).length;
+        countBadge.textContent = count;
+      }
+
+      tabTodo.addEventListener('click', () => setPage(0, true));
+      tabDone.addEventListener('click', () => setPage(1, true));
+
+      // --- GESTE DE SWIPE ENTRE LES DEUX PAGES (conformément au croquis) ---
+      // Croquis : "si je swipe vers la droite -> nouvelle page" / "si je swipe vers la gauche -> retourne à cette page"
+      // On supporte naturellement le glissement horizontal sur le fond de page (hors swipe actif sur une carte)
+      let pageTouchStartX = 0;
+      let pageTouchStartY = 0;
+      let isPageSwiping = false;
+      let activeCardGesture = false;
+
+      pagesViewport.addEventListener('touchstart', (e) => {
+        if (activeCardGesture || e.touches.length > 1) return;
+        pageTouchStartX = e.touches[0].clientX;
+        pageTouchStartY = e.touches[0].clientY;
+        isPageSwiping = false;
+      }, { passive: true });
+
+      pagesViewport.addEventListener('touchmove', (e) => {
+        if (activeCardGesture || e.touches.length > 1) return;
+        const dx = e.touches[0].clientX - pageTouchStartX;
+        const dy = e.touches[0].clientY - pageTouchStartY;
+
+        if (!isPageSwiping) {
+          if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+            isPageSwiping = true;
+            pagesTrack.classList.add('dragging');
+          } else if (Math.abs(dy) > 14) {
+            return;
+          }
+        }
+
+        if (isPageSwiping) {
+          const width = pagesViewport.clientWidth || window.innerWidth;
+          const baseOffset = -state.currentPage * width;
+          // Légère résistance aux extrémités
+          let nextOffset = baseOffset + dx;
+          if (nextOffset > 0) nextOffset = dx * 0.25;
+          if (nextOffset < -width) nextOffset = -width + (dx * 0.25);
+          pagesTrack.style.transform = `translate3d(${nextOffset}px, 0, 0)`;
+        }
+      }, { passive: true });
+
+      pagesViewport.addEventListener('touchend', (e) => {
+        if (!isPageSwiping) return;
+        isPageSwiping = false;
+        pagesTrack.classList.remove('dragging');
+
+        const dx = e.changedTouches[0].clientX - pageTouchStartX;
+        const threshold = 65;
+
+        if (state.currentPage === 0 && (dx < -threshold || dx > threshold)) {
+          // Permet d'aller sur "Faits" aussi bien par swipe naturel que selon l'annotation du croquis
+          setPage(1, true);
+        } else if (state.currentPage === 1 && (dx > threshold || dx < -threshold)) {
+          setPage(0, true);
+        } else {
+          setPage(state.currentPage, true);
+        }
+      });
+
+      // --- LECTURE AUDIO & CHRONO DÉCROISSANT (Croquis : "sous forme de chrono heure décroissante") ---
+      function stopPlayback() {
+        if (playbackAnimId) {
+          cancelAnimationFrame(playbackAnimId);
+          playbackAnimId = null;
+        }
+        if (currentAudioEl) {
+          currentAudioEl.pause();
+          currentAudioEl.src = '';
+          currentAudioEl = null;
+        }
+        const prevId = state.playingId;
+        state.playingId = null;
+        if (prevId) {
+          updateCardVisualState(prevId, 0, false);
+        }
+      }
+
+      function togglePlayTask(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+
+        // Si déjà en lecture sur cette carte -> pause/stop
+        if (state.playingId === taskId) {
+          stopPlayback();
+          return;
+        }
+
+        stopPlayback();
+        state.playingId = taskId;
+        triggerHaptic('light');
+
+        const blob = task.audioBlob || createSampleWavBlob(task.duration || 5, 280);
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.playsInline = true;
+        currentAudioEl = audio;
+
+        const totalDur = Math.max(1, task.duration || 5);
+
+        const updateLoop = () => {
+          if (state.playingId !== taskId || !currentAudioEl) return;
+
+          const cur = currentAudioEl.currentTime || 0;
+          const dur = (isFinite(currentAudioEl.duration) && currentAudioEl.duration > 0)
+            ? currentAudioEl.duration
+            : totalDur;
+
+          const progress = Math.min(1, cur / dur);
+          const remaining = Math.max(0, dur - cur);
+
+          updateCardVisualState(taskId, progress, true, remaining);
+
+          if (!currentAudioEl.paused && !currentAudioEl.ended) {
+            playbackAnimId = requestAnimationFrame(updateLoop);
+          }
+        };
+
+        audio.addEventListener('ended', () => {
+          URL.revokeObjectURL(url);
+          stopPlayback();
+        });
+
+        audio.addEventListener('error', () => {
+          // Secours visuel si le navigateur bloque la lecture audio
+          let start = performance.now();
+          const simLoop = (now) => {
+            if (state.playingId !== taskId) return;
+            const elapsed = (now - start) / 1000;
+            const progress = Math.min(1, elapsed / totalDur);
+            const remaining = Math.max(0, totalDur - elapsed);
+            updateCardVisualState(taskId, progress, true, remaining);
+            if (progress < 1) {
+              playbackAnimId = requestAnimationFrame(simLoop);
+            } else {
+              stopPlayback();
+            }
+          };
+          playbackAnimId = requestAnimationFrame(simLoop);
+        });
+
+        audio.play().then(() => {
+          playbackAnimId = requestAnimationFrame(updateLoop);
+        }).catch(() => {
+          audio.dispatchEvent(new Event('error'));
+        });
+      }
+
+      function updateCardVisualState(taskId, progress, isPlaying, remainingSec = null) {
+        const cardEl = document.querySelector(`[data-card-id="${taskId}"]`);
+        if (!cardEl) return;
+
+        const playIcon = cardEl.querySelector('.icon-play');
+        const pauseIcon = cardEl.querySelector('.icon-pause');
+        const timerEl = cardEl.querySelector('.card-timer');
+        const bars = cardEl.querySelectorAll('.wave-bar');
+
+        if (isPlaying) {
+          playIcon.classList.add('hidden');
+          pauseIcon.classList.remove('hidden');
+          if (remainingSec !== null) {
+            timerEl.textContent = formatSeconds(remainingSec);
+          }
+        } else {
+          playIcon.classList.remove('hidden');
+          pauseIcon.classList.add('hidden');
+          const task = state.tasks.find(t => t.id === taskId);
+          if (task) {
+            timerEl.textContent = formatSeconds(task.duration);
+          }
+        }
+
+        const activeCount = Math.floor(progress * bars.length);
+        bars.forEach((bar, idx) => {
+          if (isPlaying && idx <= activeCount) {
+            bar.style.backgroundColor = '#09090B';
+          } else {
+            bar.style.backgroundColor = isPlaying ? '#D4D4D8' : '#3F3F46';
+          }
+        });
+      }
+
+      // --- ENREGISTREMENT DIRECT AU CLIC SUR '+' (Croquis : "dès que 'cliché', enregistrement direct") ---
+      function getSupportedMimeType() {
+        if (typeof MediaRecorder === 'undefined') return '';
+        const candidates = [
+          'audio/mp4',
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/aac',
+          'audio/ogg;codecs=opus'
+        ];
+        for (const type of candidates) {
+          if (MediaRecorder.isTypeSupported(type)) {
+            return type;
+          }
+        }
+        return '';
+      }
+
+      async function startDirectRecording() {
+        if (state.isRecording) return;
+        stopPlayback();
+        triggerHaptic('medium');
+
+        state.isRecording = true;
+        state.recordStartTime = Date.now();
+        state.livePeaks = [];
+        recordedChunks = [];
+        isSimulatedRecording = false;
+
+        // Bascule immédiate de l'UI vers l'enregistreur actif
+        idleControl.classList.add('hidden');
+        recordingControl.classList.remove('hidden');
+        recordTimerEl.textContent = '0:00';
+
+        // Chrono illimité en direct
+        state.recordTimerInterval = setInterval(() => {
+          const elapsed = (Date.now() - state.recordStartTime) / 1000;
+          recordTimerEl.textContent = formatSeconds(elapsed);
+        }, 250);
+
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error('Microphone indisponible');
+          }
+
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+
+          // Visualisation onde audio temps réel via Web Audio API
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            audioContext = new AudioCtx();
+            const source = audioContext.createMediaStreamSource(mediaStream);
+            analyserNode = audioContext.createAnalyser();
+            analyserNode.fftSize = 64;
+            source.connect(analyserNode);
+            drawLiveWaveform();
+          }
+
+          const mimeType = getSupportedMimeType();
+          mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) {
+              recordedChunks.push(e.data);
+            }
+          };
+
+          mediaRecorder.start(200);
+        } catch (err) {
+          // Secours intelligent si le micro est refusé ou bloqué (ex: aperçu iframe sans permission micro)
+          isSimulatedRecording = true;
+          showToast('Mode micro simulé actif');
+          startSimulatedLiveWave();
+        }
+      }
+
+      function drawLiveWaveform() {
+        if (!state.isRecording || !analyserNode) return;
+        const ctx = liveWaveCanvas.getContext('2d');
+        const rect = liveWaveCanvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        if (liveWaveCanvas.width !== rect.width * dpr) {
+          liveWaveCanvas.width = rect.width * dpr;
+          liveWaveCanvas.height = rect.height * dpr;
+        }
+        ctx.scale(dpr, dpr);
+
+        const dataArray = new Uint8Array(analyserNode.frequencyBinCount);
+
+        const render = () => {
+          if (!state.isRecording || !analyserNode) return;
+          analyserNode.getByteFrequencyData(dataArray);
+
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          const avg = sum / dataArray.length / 255;
+          const level = Math.max(0.15, Math.min(1, avg * 2.4));
+          state.livePeaks.push(level);
+
+          ctx.clearRect(0, 0, rect.width, rect.height);
+          const barCount = Math.floor(rect.width / 5);
+          const recent = state.livePeaks.slice(-barCount);
+
+          ctx.fillStyle = '#09090B';
+          recent.forEach((val, idx) => {
+            const x = idx * 5;
+            const h = Math.max(4, val * (rect.height - 4));
+            const y = (rect.height - h) / 2;
+            ctx.beginPath();
+            ctx.roundRect(x, y, 2.5, h, 2);
+            ctx.fill();
+          });
+
+          liveWaveAnimId = requestAnimationFrame(render);
+        };
+
+        render();
+      }
+
+      function startSimulatedLiveWave() {
+        const ctx = liveWaveCanvas.getContext('2d');
+        const rect = liveWaveCanvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        liveWaveCanvas.width = rect.width * dpr;
+        liveWaveCanvas.height = rect.height * dpr;
+        ctx.scale(dpr, dpr);
+
+        simWaveInterval = setInterval(() => {
+          if (!state.isRecording) return;
+          const val = 0.2 + Math.random() * 0.75;
+          state.livePeaks.push(val);
+
+          ctx.clearRect(0, 0, rect.width, rect.height);
+          const barCount = Math.floor(rect.width / 5);
+          const recent = state.livePeaks.slice(-barCount);
+
+          ctx.fillStyle = '#09090B';
+          recent.forEach((v, idx) => {
+            const x = idx * 5;
+            const h = Math.max(4, v * (rect.height - 4));
+            const y = (rect.height - h) / 2;
+            ctx.beginPath();
+            ctx.roundRect(x, y, 2.5, h, 2);
+            ctx.fill();
+          });
+        }, 90);
+      }
+
+      function cleanupRecordingResources() {
+        clearInterval(state.recordTimerInterval);
+        clearInterval(simWaveInterval);
+        if (liveWaveAnimId) cancelAnimationFrame(liveWaveAnimId);
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(track => track.stop());
+          mediaStream = null;
+        }
+        if (audioContext && audioContext.state !== 'closed') {
+          audioContext.close().catch(() => {});
+          audioContext = null;
+        }
+        analyserNode = null;
+        state.isRecording = false;
+        recordingControl.classList.add('hidden');
+        if (state.currentPage === 0) {
+          idleControl.classList.remove('hidden');
+        }
+      }
+
+      function cancelRecording() {
+        if (!state.isRecording) return;
+        triggerHaptic('light');
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+          mediaRecorder.onstop = null;
+          mediaRecorder.stop();
+        }
+        cleanupRecordingResources();
+        showToast('Enregistrement annulé');
+      }
+
+      async function finishAndSaveRecording() {
+        if (!state.isRecording) return;
+        const durationSec = Math.max(1, Math.round((Date.now() - state.recordStartTime) / 1000));
+        triggerHaptic('success');
+
+        // Normalisation de 34 barres pour l'onde statique de la carte
+        const normalizedPeaks = [];
+        const targetBars = 34;
+        if (state.livePeaks.length > 0) {
+          for (let i = 0; i < targetBars; i++) {
+            const idx = Math.floor((i / targetBars) * state.livePeaks.length);
+            normalizedPeaks.push(state.livePeaks[idx] || 0.25);
+          }
+        } else {
+          normalizedPeaks.push(...generateWaveformPeaks(targetBars, Date.now() % 10));
+        }
+
+        const finalizeTask = async (blob) => {
+          const newTask = {
+            id: 'vocal-' + Date.now(),
+            status: 'todo',
+            duration: durationSec,
+            createdAt: Date.now(),
+            peaks: normalizedPeaks,
+            audioBlob: blob,
+            isSample: false
+          };
+
+          state.tasks.unshift(newTask);
+          await saveTaskToDB(newTask);
+          cleanupRecordingResources();
+          setPage(0, true);
+          renderLists(newTask.id);
+        };
+
+        if (!isSimulatedRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
+          const mime = mediaRecorder.mimeType || 'audio/mp4';
+          mediaRecorder.onstop = async () => {
+            const audioBlob = new Blob(recordedChunks, { type: mime });
+            await finalizeTask(audioBlob);
+          };
+          mediaRecorder.stop();
+        } else {
+          const fallbackBlob = createSampleWavBlob(durationSec, 275);
+          await finalizeTask(fallbackBlob);
+        }
+      }
+
+      startRecordBtn.addEventListener('click', startDirectRecording);
+      stopRecordBtn.addEventListener('click', finishAndSaveRecording);
+      cancelRecordBtn.addEventListener('click', cancelRecording);
+
+      // --- TRANSITIONS ENTRE "TO DO" ET "FAITS" ---
+      async function moveTaskStatus(taskId, newStatus) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task || task.status === newStatus) return;
+
+        if (state.playingId === taskId) {
+          stopPlayback();
+        }
+
+        task.status = newStatus;
+        await saveTaskToDB(task);
+        triggerHaptic('success');
+
+        if (newStatus === 'done') {
+          showToast('Vocal déplacé dans « Faits »');
+        } else {
+          showToast('Vocal remis dans « To Do »');
+        }
+
+        renderLists();
+      }
+
+      async function deleteTaskPermanently(taskId) {
+        if (state.playingId === taskId) stopPlayback();
+        state.tasks = state.tasks.filter(t => t.id !== taskId);
+        await deleteTaskFromDB(taskId);
+        triggerHaptic('medium');
+        showToast('Vocal supprimé');
+        renderLists();
+      }
+
+      // --- RENDU DES CARTES VOCALES (Style WhatsApp blanc contour gris) ---
+      function createVoiceCardElement(task, isNew = false) {
+        const wrapper = document.createElement('div');
+        wrapper.className = `voice-card-wrapper ${isNew ? 'task-enter' : ''}`;
+
+        // Arrière-plan révélé lors du swipe de la carte
+        const backdrop = document.createElement('div');
+        if (task.status === 'todo') {
+          backdrop.className = 'swipe-backdrop to-done';
+          backdrop.innerHTML = `
+            <span class="flex items-center gap-1.5">
+              <span>Fait</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </span>
+          `;
+        } else {
+          // Croquis : "si je fais 'swipe' à droite (rouge en maintenant) -> il retourne dans la partie 'To Do'"
+          backdrop.className = 'swipe-backdrop to-todo';
+          backdrop.innerHTML = `
+            <span class="flex items-center gap-1.5">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>Remettre en To Do</span>
+            </span>
+          `;
+        }
+
+        // Carte principale blanche aux contours gris
+        const card = document.createElement('div');
+        card.className = 'voice-card';
+        card.setAttribute('data-card-id', task.id);
+
+        // Bouton Play/Pause noir (icône |> en noir)
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.ariaLabel = 'Lire le vocal';
+        playBtn.className = 'w-9 h-9 rounded-full flex items-center justify-center text-zinc-950 hover:bg-zinc-100 active:scale-90 transition shrink-0';
+        playBtn.innerHTML = `
+          <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="#09090B">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          <svg class="icon-pause hidden" width="18" height="18" viewBox="0 0 24 24" fill="#09090B">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+        `;
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          togglePlayTask(task.id);
+        });
+
+        // Onde sonore façon message vocal WhatsApp
+        const waveContainer = document.createElement('div');
+        waveContainer.className = 'flex-1 flex items-center justify-between gap-[2.5px] h-7 px-1 cursor-pointer';
+        const peaks = task.peaks || generateWaveformPeaks(34, 3);
+        peaks.forEach((p) => {
+          const bar = document.createElement('span');
+          bar.className = 'wave-bar rounded-full transition-colors duration-100';
+          bar.style.width = '2.5px';
+          bar.style.height = `${Math.max(5, Math.round(p * 26))}px`;
+          bar.style.backgroundColor = '#3F3F46';
+          waveContainer.appendChild(bar);
+        });
+        waveContainer.addEventListener('click', (e) => {
+          e.stopPropagation();
+          togglePlayTask(task.id);
+        });
+
+        // Chrono heure décroissante en noir + petite heure d'ajout discrète
+        const metaCol = document.createElement('div');
+        metaCol.className = 'flex flex-col items-end justify-center shrink-0 pl-1';
+        metaCol.innerHTML = `
+          <span class="card-timer text-[13px] font-semibold tabular-nums text-zinc-950 leading-tight">
+            ${formatSeconds(task.duration)}
+          </span>
+          <span class="text-[10px] text-zinc-400 tabular-nums mt-0.5">
+            ${formatRelativeDate(task.createdAt)}
+          </span>
+        `;
+
+        card.appendChild(playBtn);
+        card.appendChild(waveContainer);
+        card.appendChild(metaCol);
+
+        // --- GESTES DE SWIPE SUR LA CARTE (Tactile iOS + Souris) ---
+        attachCardSwipeHandlers(card, backdrop, task);
+
+        wrapper.appendChild(backdrop);
+        wrapper.appendChild(card);
+        return wrapper;
+      }
+
+      function attachCardSwipeHandlers(card, backdrop, task) {
+        let startX = 0;
+        let startY = 0;
+        let currentX = 0;
+        let isDraggingCard = false;
+        let thresholdReached = false;
+        const SWIPE_THRESHOLD = 95;
+
+        const onStart = (clientX, clientY) => {
+          startX = clientX;
+          startY = clientY;
+          currentX = 0;
+          isDraggingCard = false;
+          thresholdReached = false;
+        };
+
+        const onMove = (clientX, clientY, e) => {
+          const dx = clientX - startX;
+          const dy = clientY - startY;
+
+          if (!isDraggingCard) {
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+              isDraggingCard = true;
+              activeCardGesture = true;
+              card.classList.add('swiping');
+            } else if (Math.abs(dy) > 10) {
+              return;
+            }
+          }
+
+          if (!isDraggingCard) return;
+          if (e && e.cancelable) e.preventDefault();
+
+          // Page "To Do" : on swipe vers la gauche (dx < 0) pour valider en "Faits"
+          if (task.status === 'todo') {
+            if (dx < 0) {
+              currentX = Math.max(-160, dx);
+              card.style.transform = `translate3d(${currentX}px, 0, 0)`;
+              backdrop.style.opacity = Math.min(1, Math.abs(currentX) / SWIPE_THRESHOLD);
+
+              if (Math.abs(currentX) >= SWIPE_THRESHOLD) {
+                card.classList.add('holding-done');
+                if (!thresholdReached) {
+                  thresholdReached = true;
+                  triggerHaptic('light');
+                }
+              } else {
+                card.classList.remove('holding-done');
+                thresholdReached = false;
+              }
+            }
+          }
+          // Page "Faits" : on swipe vers la droite (dx > 0) -> rouge en maintenant -> retourne dans "To Do"
+          else if (task.status === 'done') {
+            if (dx > 0) {
+              currentX = Math.min(160, dx);
+              card.style.transform = `translate3d(${currentX}px, 0, 0)`;
+              backdrop.style.opacity = Math.min(1, currentX / SWIPE_THRESHOLD);
+
+              if (currentX >= SWIPE_THRESHOLD) {
+                card.classList.add('holding-red');
+                if (!thresholdReached) {
+                  thresholdReached = true;
+                  triggerHaptic('medium');
+                }
+              } else {
+                card.classList.remove('holding-red');
+                thresholdReached = false;
+              }
+            }
+          }
+        };
+
+        const onEnd = () => {
+          if (!isDraggingCard) return;
+          isDraggingCard = false;
+          setTimeout(() => { activeCardGesture = false; }, 50);
+          card.classList.remove('swiping');
+
+          if (task.status === 'todo' && currentX <= -SWIPE_THRESHOLD) {
+            card.style.transform = 'translate3d(-110%, 0, 0)';
+            setTimeout(() => moveTaskStatus(task.id, 'done'), 180);
+          } else if (task.status === 'done' && currentX >= SWIPE_THRESHOLD) {
+            card.style.transform = 'translate3d(110%, 0, 0)';
+            setTimeout(() => moveTaskStatus(task.id, 'todo'), 180);
+          } else {
+            card.style.transform = 'translate3d(0, 0, 0)';
+            card.classList.remove('holding-done', 'holding-red');
+            backdrop.style.opacity = '0';
+          }
+        };
+
+        // Événements Tactiles (iPhone / iPad)
+        card.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            onStart(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: true });
+
+        card.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1) {
+            onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+          }
+        }, { passive: false });
+
+        card.addEventListener('touchend', onEnd);
+        card.addEventListener('touchcancel', onEnd);
+
+        // Événements Souris (Test Desktop)
+        let mouseDown = false;
+        card.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          mouseDown = true;
+          onStart(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!mouseDown) return;
+          onMove(e.clientX, e.clientY, e);
+        });
+
+        window.addEventListener('mouseup', () => {
+          if (!mouseDown) return;
+          mouseDown = false;
+          onEnd();
+        });
+      }
+
+      function renderLists(newlyAddedId = null) {
+        const todoTasks = state.tasks.filter(t => t.status === 'todo');
+        const doneTasks = state.tasks.filter(t => t.status === 'done');
+
+        todoListEl.innerHTML = '';
+        doneListEl.innerHTML = '';
+
+        if (todoTasks.length === 0) {
+          todoListEl.innerHTML = `
+            <div class="h-64 flex flex-col items-center justify-center text-center px-6">
+              <div class="w-12 h-12 rounded-full border border-zinc-200 bg-zinc-50 flex items-center justify-center text-zinc-400 mb-3">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                </svg>
+              </div>
+              <p class="text-sm font-semibold text-zinc-800">Aucune tâche vocale</p>
+              <p class="text-xs text-zinc-400 mt-1 max-w-[230px]">Touchez le bouton <strong>+</strong> en bas pour enregistrer votre premier mémo à faire.</p>
+            </div>
+          `;
+        } else {
+          todoTasks.forEach(t => {
+            todoListEl.appendChild(createVoiceCardElement(t, t.id === newlyAddedId));
+          });
+        }
+
+        if (doneTasks.length === 0) {
+          doneListEl.innerHTML = `
+            <div class="h-64 flex flex-col items-center justify-center text-center px-6">
+              <div class="w-12 h-12 rounded-full border border-zinc-200 bg-zinc-50 flex items-center justify-center text-zinc-400 mb-3">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </div>
+              <p class="text-sm font-semibold text-zinc-800">Aucun vocal terminé</p>
+              <p class="text-xs text-zinc-400 mt-1 max-w-[240px]">Glissez une tâche vers la gauche dans « To Do » lorsqu'elle est faite.</p>
+            </div>
+          `;
+        } else {
+          doneTasks.forEach(t => {
+            doneListEl.appendChild(createVoiceCardElement(t, false));
+          });
+
+          // Bouton discret pour vider les vocaux terminés
+          const clearWrap = document.createElement('div');
+          clearWrap.className = 'pt-3 pb-6 flex justify-center';
+          const clearBtn = document.createElement('button');
+          clearBtn.type = 'button';
+          clearBtn.className = 'text-xs font-medium text-zinc-400 hover:text-zinc-700 px-3 py-1.5 rounded-full border border-zinc-200 bg-white active:scale-95 transition';
+          clearBtn.textContent = 'Supprimer tous les vocaux faits';
+          clearBtn.addEventListener('click', async () => {
+            for (const item of doneTasks) {
+              await deleteTaskFromDB(item.id);
+            }
+            state.tasks = state.tasks.filter(t => t.status !== 'done');
+            renderLists();
+            showToast('Historique vidé');
+          });
+          clearWrap.appendChild(clearBtn);
+          doneListEl.appendChild(clearWrap);
+        }
+
+        updateCountBadge();
+      }
+
+      // --- MODALE D'AIDE ---
+      helpBtn.addEventListener('click', () => helpModal.classList.remove('hidden'));
+      closeHelpBtn.addEventListener('click', () => helpModal.classList.add('hidden'));
+      doneHelpBtn.addEventListener('click', () => helpModal.classList.add('hidden'));
+      helpModal.addEventListener('click', (e) => {
+        if (e.target === helpModal) helpModal.classList.add('hidden');
+      });
+
+      resetSamplesBtn.addEventListener('click', async () => {
+        await seedInitialSamples(true);
+        renderLists();
+        helpModal.classList.add('hidden');
+        showToast('Exemples restaurés');
+      });
+
+      // --- INITIALISATION AU CHARGEMENT ---
+      async function initApp() {
+        await seedInitialSamples(false);
+        const stored = await loadAllTasksFromDB();
+        if (stored.length > 0) {
+          state.tasks = stored.sort((a, b) => b.createdAt - a.createdAt);
+        }
+        setPage(0, false);
+        renderLists();
+      }
+
+      window.addEventListener('load', initApp);
+    })();
+  </script>
+</body>
+</html>
